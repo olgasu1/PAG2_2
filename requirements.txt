@@ -1,0 +1,12 @@
+pandas
+geopandas
+shapely
+pyogrio
+pymongo
+redis
+astral
+requests
+streamlit
+folium
+streamlit-folium
+pytest
