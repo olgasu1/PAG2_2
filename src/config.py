@@ -30,8 +30,8 @@ POW_SHP = RAW / "powiaty.shp"
 STATIONS_GEOJSON = RAW / "effacility.geojson"
 
 # --- Nazwy kolumn. None = proba autodetekcji; po inspect_data.py wpisz tu wlasciwe ---
-STATION_ID_FIELD = os.getenv("STATION_ID_FIELD") or None
-STATION_NAME_FIELD = os.getenv("STATION_NAME_FIELD") or None
+STATION_ID_FIELD = os.getenv("STATION_ID_FIELD") or "ifcid"
+STATION_NAME_FIELD = os.getenv("STATION_NAME_FIELD") or "name1"
 WOJ_NAME_FIELD = os.getenv("WOJ_NAME_FIELD") or None
 POW_NAME_FIELD = os.getenv("POW_NAME_FIELD") or None
 POW_CODE_FIELD = os.getenv("POW_CODE_FIELD") or None
