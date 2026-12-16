@@ -7,13 +7,13 @@ SPORTS = {
     "bieganie": {
         "label": "Bieganie",
         "temp": (-5, 7, 12, 25),         # optimum 7-12 C
-        "wind": (NEG, NEG, 12, 35),      # km/h: pelna ocena do 12, zero od 35
+        "wind": (15.0, 25.0),            # km/h: 0 km/h = 1.0, > 15 km/h = zle (< 0.20), >= 25 km/h = 0.0
         "precip": (NEG, NEG, 0.2, 2.4),  # mm w okresie: do 0.2 (lub 0.5 przy temp > 12 C) pelna, zero od 2.4 mm
     },
     "rower": {
         "label": "Jazda na rowerze",
         "temp": (3, 18, 23, 35),         # optimum 18-23 C
-        "wind": (NEG, NEG, 15, 40),      # km/h: pelna ocena do 15, zero od 40
+        "wind": (15.0, 25.0),            # km/h: 0 km/h = 1.0, > 15 km/h = zle (< 0.20), >= 25 km/h = 0.0
         "precip": (NEG, NEG, 0.0, 2.5),  # mm w okresie: brak opadow (0.0 mm) pelna, zero od 2.5 mm
     },
 }
@@ -71,10 +71,25 @@ def verdict(score):
     return "zle"
 
 
+def wind_score(wind_kmh, bad_threshold=15.0, zero_threshold=25.0):
+    """Ocena wiatru: im mniejszy wiatr, tym lepiej (0 km/h = 1.00).
+    Od 0 do bad_threshold (15 km/h) ocena spada plynnie do 0.20.
+    Powyzej bad_threshold spada ponizej 0.20 (klasa 'zle') az do 0.00 przy zero_threshold.
+    """
+    if wind_kmh is None or (isinstance(wind_kmh, float) and math.isnan(wind_kmh)):
+        return None
+    w = max(0.0, float(wind_kmh))
+    if w <= bad_threshold:
+        return 1.0 - 0.80 * (w / bad_threshold)
+    if w < zero_threshold:
+        return 0.20 * (zero_threshold - w) / (zero_threshold - bad_threshold)
+    return 0.0
+
+
 def score_unit(sport, temp, wind_kmh, precip, mode="weighted", weights=None):
     cfg = SPORTS[sport]
     s_temp = trapezoid(temp, *cfg["temp"])
-    s_wind = trapezoid(wind_kmh, *cfg["wind"])
+    s_wind = wind_score(wind_kmh, *cfg["wind"])
 
     # Dla biegania przy wyzszej temperaturze (> 12 C) lekka mzawka do 0.5 mm nie obniza oceny
     if sport == "bieganie" and temp is not None and not (isinstance(temp, float) and math.isnan(temp)) and temp > 12.0:

@@ -1,7 +1,6 @@
 """Glowny modul analizy pogodowo-sportowej z obsluga cache Redis, rankingow, statystyk i eksportu."""
 from __future__ import annotations
 
-import io
 import json
 import logging
 import math
@@ -60,7 +59,7 @@ def available_date_bounds() -> tuple[date_cls, date_cls]:
 class RedisManager:
     """Warstwa cache i struktur rankingowych (Sorted Sets) w Redis."""
 
-    PREFIX = "pogoda:v4"
+    PREFIX = "pogoda:v5"
 
     def __init__(self, host: str = C.REDIS_HOST, port: int = C.REDIS_PORT, ttl: int = 3600):
         self.host = host
@@ -252,7 +251,7 @@ def analyze(
 
 
 # ---------------------------------------------------------------------------
-# Rankingi, statystyki opisowe oraz eksport danych (CSV, GeoJSON, Parquet)
+# Rankingi, statystyki opisowe oraz eksport danych (CSV, GeoJSON)
 # ---------------------------------------------------------------------------
 
 EXPORT_COLUMNS = [
@@ -267,10 +266,6 @@ PARAM_LABELS = {
     "temp": "Temperatura [°C]",
     "wind_kmh": "Prędkość wiatru [km/h]",
     "precip": "Suma opadów [mm]",
-    "score_total": "Ocena ogólna [0–1]",
-    "score_temp": "Ocena temperatury [0–1]",
-    "score_wind": "Ocena wiatru [0–1]",
-    "score_precip": "Ocena opadów [0–1]",
 }
 
 
@@ -278,7 +273,24 @@ def build_ranking_dataframe(rows: list[dict[str, Any]], sort_by: str = "score_to
     if not rows:
         return pd.DataFrame()
     df = pd.DataFrame(rows)
-    df = df.sort_values(by=[sort_by, "score_total"], ascending=[False, False], na_position="last").reset_index(drop=True)
+    if sort_by == "score_wind":
+        df = df.sort_values(
+            by=["score_wind", "wind_kmh", "score_total"],
+            ascending=[False, True, False],
+            na_position="last",
+        ).reset_index(drop=True)
+    elif sort_by == "score_precip":
+        df = df.sort_values(
+            by=["score_precip", "precip", "score_total"],
+            ascending=[False, True, False],
+            na_position="last",
+        ).reset_index(drop=True)
+    else:
+        df = df.sort_values(
+            by=[sort_by, "score_total"],
+            ascending=[False, False],
+            na_position="last",
+        ).reset_index(drop=True)
     df.insert(0, "rank", df.index + 1)
     return df
 
@@ -312,13 +324,6 @@ def to_long_dataframe(rows: list[dict[str, Any]]) -> pd.DataFrame:
 def export_csv_bytes(rows: list[dict[str, Any]], long_format: bool = False) -> bytes:
     df = to_long_dataframe(rows) if long_format else to_wide_dataframe(rows)
     return df.to_csv(index=False, encoding="utf-8-sig").encode("utf-8-sig")
-
-
-def export_parquet_bytes(rows: list[dict[str, Any]], long_format: bool = False) -> bytes:
-    df = to_long_dataframe(rows) if long_format else to_wide_dataframe(rows)
-    buf = io.BytesIO()
-    df.to_parquet(buf, index=False)
-    return buf.getvalue()
 
 
 def build_enriched_geojson(base_geojson: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -390,8 +395,6 @@ def compute_descriptive_statistics(rows: list[dict[str, Any]]) -> pd.DataFrame:
         q3 = float(s.quantile(0.75))
         min_v = float(s.min())
         max_v = float(s.max())
-        iqr = q3 - q1
-        skew_v = float(s.skew()) if len(s) > 2 else 0.0
         kurt_v = float(s.kurt()) if len(s) > 3 else 0.0
         cv_pct = (std_v / abs(mean_v) * 100.0) if abs(mean_v) > 1e-9 else None
 
@@ -405,9 +408,6 @@ def compute_descriptive_statistics(rows: list[dict[str, Any]]) -> pd.DataFrame:
             "Mediana": round(med, 2),
             "Q3 (75%)": round(q3, 2),
             "Max": round(max_v, 2),
-            "IQR (Q3-Q1)": round(iqr, 2),
-            "Rozstęp (Max-Min)": round(max_v - min_v, 2),
-            "Skośność": round(skew_v, 2) if not math.isnan(skew_v) else 0.0,
             "Kurtoza": round(kurt_v, 2) if not math.isnan(kurt_v) else 0.0,
             "Wsp. zmienności [%]": round(cv_pct, 1) if cv_pct is not None else None,
         })
