@@ -38,9 +38,7 @@ from analysis import (
     compute_verdict_breakdown,
     export_csv_bytes,
     export_geojson_bytes,
-    export_parquet_bytes,
     get_mongo_db,
-    to_wide_dataframe,
 )
 
 st.set_page_config(
@@ -457,6 +455,7 @@ def main():
                         if m == "weighted"
                         else "Minimum (najsłabszy czynnik)"
                     ),
+                    help="Wpływa na warstwę «Ogólnie» (pojedyncze warstwy Wiatr/Opady/Temperatura pokazują ocenę tylko jednego parametru).",
                 )
                 show_stations = st.checkbox("Pokaż stacje pomiarowe na mapie", value=False)
                 if r_stat["connected"]:
@@ -573,7 +572,6 @@ def main():
                 use_container_width=True,
                 returned_objects=[],
             )
-            show_four = st.checkbox("Pokaż porównanie wszystkich 4 warstw obok siebie (siatka 2x2)", value=False)
 
         with col_side:
             part_pl = "dzień" if part == "day" else "noc"
@@ -634,33 +632,16 @@ def main():
 
             if sport == "bieganie":
                 crit_text = (
-                    f"<b>Kryteria ({sport_pl}, {part_pl}):</b> optimum temp. 7–12 °C, wiatr poniżej 12 km/h, "
-                    "brak opadów (przy temp. > 12 °C dopuszczalna mżawka do 0.5 mm). "
-                    "Większy opad (≥ 1.9 mm) automatycznie obniża ocenę do kategorii <i>złe</i>."
+                    f"<b>Kryteria ({sport_pl}, {part_pl}):</b> optimum temp. 7–12 °C, im słabszy wiatr tym lepiej "
+                    "(powyżej 15 km/h warunki <i>złe</i>), brak opadów (przy temp. > 12 °C mżawka do 0.5 mm). "
+                    "Większy opad (≥ 1.9 mm) automatycznie oznacza warunki <i>złe</i>."
                 )
             else:
                 crit_text = (
-                    f"<b>Kryteria ({sport_pl}, {part_pl}):</b> optimum temp. 18–23 °C, słaby wiatr 0–15 km/h "
-                    "oraz brak opadów (0 mm). Opady ≥ 2.0 mm automatycznie oznaczają warunki <i>złe</i>."
+                    f"<b>Kryteria ({sport_pl}, {part_pl}):</b> optimum temp. 18–23 °C, im słabszy wiatr tym lepiej "
+                    "(powyżej 15 km/h warunki <i>złe</i>) oraz brak opadów (0 mm). Opady ≥ 2.0 mm oznaczają warunki <i>złe</i>."
                 )
             st.markdown(f'<div class="criteria-note">{crit_text}</div>', unsafe_allow_html=True)
-
-        if show_four:
-            st.divider()
-            keys_4 = list(MAP_LAYERS.keys())
-            g1, g2 = st.columns(2)
-            g3, g4 = st.columns(2)
-            for container, lk in zip([g1, g2, g3, g4], keys_4):
-                with container:
-                    st.markdown(f"**{MAP_LAYERS[lk]['label']}**")
-                    m_small = make_choropleth(enriched_geojson, lk, level=level, compact=True)
-                    st_folium(
-                        m_small,
-                        key=f"grid4_{lk}_{level}_{date_label}_{part}_{sport}_{mode}",
-                        height=340,
-                        use_container_width=True,
-                        returned_objects=[],
-                    )
 
     # =======================================================================
     # 2. RANKINGI POWIATÓW I WOJEWÓDZTW
@@ -853,49 +834,12 @@ def main():
     # 4. STATYSTYKI OPISOWE
     # =======================================================================
     with nav_stats:
-        st.markdown("##### Miary statystyczne dla analizowanych jednostek")
+        st.markdown("##### Miary statystyczne parametrów pogodowych")
         st.dataframe(compute_descriptive_statistics(rows), width="stretch", hide_index=True)
 
-        st1, st2 = st.columns([1.0, 1.45], gap="medium")
-        with st1:
-            st.markdown("##### Udział klas warunków")
-            v_df = compute_verdict_breakdown(rows)
-            st.dataframe(v_df.drop(columns=["Kod"]), width="stretch", hide_index=True)
-
-        with st2:
-            st.markdown("##### Składowe oceny dla 8 najlepszych jednostek")
-            top8 = to_wide_dataframe(rows).head(8)
-            if not top8.empty:
-                melted = pd.melt(
-                    top8,
-                    id_vars=["label"],
-                    value_vars=["score_total", "score_temp", "score_wind", "score_precip"],
-                    var_name="skladowa",
-                    value_name="wartosc",
-                )
-                names_map = {
-                    "score_total": "Ogółem",
-                    "score_temp": "Temperatura",
-                    "score_wind": "Wiatr",
-                    "score_precip": "Opady",
-                }
-                melted["Parametr"] = melted["skladowa"].map(names_map)
-                c_melt = (
-                    alt.Chart(melted)
-                    .mark_bar()
-                    .encode(
-                        x=alt.X("Parametr:N", title=None, axis=alt.Axis(labelAngle=0)),
-                        y=alt.Y("wartosc:Q", title="Ocena", scale=alt.Scale(domain=[0, 1])),
-                        color=alt.Color(
-                            "Parametr:N",
-                            scale=alt.Scale(range=["#0f172a", "#2563eb", "#0d9488", "#d97706"]),
-                        ),
-                        column=alt.Column("label:N", title=None),
-                        tooltip=["label:N", "Parametr:N", alt.Tooltip("wartosc:Q", format=".2f")],
-                    )
-                    .properties(width=82, height=220)
-                )
-                st.altair_chart(c_melt)
+        st.markdown("##### Udział klas warunków")
+        v_df = compute_verdict_breakdown(rows)
+        st.dataframe(v_df.drop(columns=["Kod"]), width="stretch", hide_index=True)
 
         st.markdown("##### Rozkład wartości parametrów w kraju")
         hc1, hc2, hc3 = st.columns(3)
@@ -923,10 +867,10 @@ def main():
     with nav_export:
         st.markdown("##### Pobieranie wyników analizy")
         slug = f"pogoda_{sport}_{level}_{date_label.replace(' – ', '_')}_{part}"
-        b1, b2, b3, b4 = st.columns(4)
+        b1, b2 = st.columns(2)
         with b1:
             st.download_button(
-                "Pobierz CSV (tabela szeroka)",
+                "Pobierz CSV",
                 data=export_csv_bytes(rows, long_format=False),
                 file_name=f"{slug}.csv",
                 mime="text/csv",
@@ -934,26 +878,10 @@ def main():
             )
         with b2:
             st.download_button(
-                "Pobierz CSV (format długi)",
-                data=export_csv_bytes(rows, long_format=True),
-                file_name=f"{slug}_long.csv",
-                mime="text/csv",
-                width="stretch",
-            )
-        with b3:
-            st.download_button(
                 "Pobierz GeoJSON (z geometrią)",
                 data=export_geojson_bytes(base_geojson, rows),
                 file_name=f"{slug}.geojson",
                 mime="application/geo+json",
-                width="stretch",
-            )
-        with b4:
-            st.download_button(
-                "Pobierz Parquet",
-                data=export_parquet_bytes(rows, long_format=False),
-                file_name=f"{slug}.parquet",
-                mime="application/octet-stream",
                 width="stretch",
             )
 
